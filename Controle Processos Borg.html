@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Controle de Processos - Borg Logística</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body {
+    font-family: 'Segoe UI', sans-serif;
+    background:#eef2f5;
+    margin:0;
+    padding:0;
+}
+header {
+    background:#1d4ed8;
+    color:white;
+    padding:20px;
+    text-align:center;
+}
+.container {
+    max-width:1300px;
+    margin:30px auto;
+    background:white;
+    padding:25px;
+    border-radius:10px;
+}
+.form-grid {
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:15px;
+}
+label { font-weight:600; }
+input, select, textarea {
+    width:100%;
+    padding:10px;
+    border:1px solid #ccc;
+    border-radius:6px;
+}
+textarea { height:80px; resize:none; }
+
+button {
+    padding:10px 15px;
+    border:none;
+    background:#1d4ed8;
+    color:white;
+    border-radius:6px;
+    cursor:pointer;
+    font-weight:bold;
+}
+button:hover { background:#2563eb; }
+
+.table-wrapper {
+    max-height:600px;
+    overflow-y:auto;
+    border:1px solid #ddd;
+    border-radius:6px;
+    margin-top:15px;
+}
+table {
+    width:100%;
+    border-collapse:collapse;
+}
+th, td {
+    padding:10px;
+    border-bottom:1px solid #ddd;
+}
+th {
+    background:#f3f4f6;
+    position:sticky;
+    top:0;
+}
+.actions button {
+    background:#b91c1c;
+}
+
+.controls {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    margin-top:20px;
+    flex-wrap:wrap;
+    gap:10px;
+}
+
+.pagination button {
+    margin:0 3px;
+    padding:6px 10px;
+}
+.counter {
+    font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>Controle de Processos</h1>
+</header>
+
+<div class="container">
+
+<h2>Novo Processo</h2>
+
+<div class="form-grid">
+    <div><label>Nº Processo</label><input id="procNumero"></div>
+    <div><label>Cliente</label><input id="procCliente"></div>
+    <div><label>Origem</label><input id="procOrigem"></div>
+    <div><label>Destino</label><input id="procDestino"></div>
+    <div><label>Status</label>
+        <select id="procStatus">
+            <option>SEM MOVIMENTAÇÃO</option>
+            <option>AGUARDA DOCUMENTOS FINAIS</option>
+            <option>AGUARDA APROVAÇÃO DO CRT</option>
+            <option>AGUARDA AJUSTE DOCUMENTAL</option>
+            <option>ENVIAR</option>
+            <option>FINALIZADO</option>
+        </select>
+    </div>
+    <div><label>Data</label><input type="date" id="procData"></div>
+    <div><label>Observações</label><textarea id="procObs"></textarea></div>
+</div>
+
+<br>
+<button onclick="salvarProcesso()">Salvar Processo</button>
+
+<hr>
+
+<h3>Importar TXT</h3>
+<input type="file" id="importTxt" accept=".txt">
+<button onclick="importarTXT()">Importar</button>
+
+<div class="controls">
+    <input id="busca" placeholder="Buscar processo..." onkeyup="aplicarFiltro()">
+    <div class="counter" id="contador"></div>
+</div>
+
+<div class="table-wrapper">
+<table>
+<thead>
+<tr>
+    <th>Nº</th>
+    <th>Cliente</th>
+    <th>Origem</th>
+    <th>Destino</th>
+    <th>Status</th>
+    <th>Data</th>
+    <th>Obs</th>
+    <th>Ações</th>
+</tr>
+</thead>
+<tbody id="tabela"></tbody>
+</table>
+</div>
+
+<div class="pagination" id="paginacao"></div>
+
+</div>
+
+<script>
+let processos = JSON.parse(localStorage.getItem("processos_borg")) || [];
+let paginaAtual = 1;
+const porPagina = 50;
+let filtrados = processos;
+
+function salvarLS() {
+    localStorage.setItem("processos_borg", JSON.stringify(processos));
+}
+
+function salvarProcesso() {
+    processos.push({
+        numero: procNumero.value,
+        cliente: procCliente.value,
+        origem: procOrigem.value,
+        destino: procDestino.value,
+        status: procStatus.value,
+        data: procData.value,
+        obs: procObs.value
+    });
+    salvarLS();
+    aplicarFiltro();
+    document.querySelectorAll("input, textarea").forEach(e => e.value="");
+}
+
+function importarTXT() {
+    const f = importTxt.files[0];
+    if (!f) return alert("Selecione o TXT");
+
+    const r = new FileReader();
+    r.onload = e => {
+        e.target.result.split("\n").forEach(l => {
+            if (!l.trim()) return;
+            const p = l.split(" - ");
+            if (p.length < 5) return;
+
+            if (processos.some(x => x.numero === p[0].trim())) return;
+
+            processos.push({
+                numero: p[0].trim(),
+                cliente: p[1].trim(),
+                origem: "",
+                destino: "",
+                status: p[4].trim(),
+                data: formatarData(p[3].trim()),
+                obs: p[2].trim()
+            });
+        });
+        salvarLS();
+        aplicarFiltro();
+    };
+    r.readAsText(f);
+}
+
+function formatarData(d) {
+    const p = d.split("/");
+    return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : "";
+}
+
+function aplicarFiltro() {
+    const t = busca.value.toLowerCase();
+    filtrados = processos.filter(p =>
+        Object.values(p).join(" ").toLowerCase().includes(t)
+    );
+    paginaAtual = 1;
+    render();
+}
+
+function render() {
+    const ini = (paginaAtual-1)*porPagina;
+    const pag = filtrados.slice(ini, ini+porPagina);
+
+    tabela.innerHTML = "";
+    pag.forEach((p,i) => {
+        tabela.innerHTML += `
+        <tr>
+            <td>${p.numero}</td>
+            <td>${p.cliente}</td>
+            <td>${p.origem}</td>
+            <td>${p.destino}</td>
+            <td>${p.status}</td>
+            <td>${p.data}</td>
+            <td>${p.obs}</td>
+            <td><button onclick="excluir(${ini+i})">Excluir</button></td>
+        </tr>`;
+    });
+
+    contador.innerText = `Total de processos: ${filtrados.length}`;
+    renderPaginacao();
+}
+
+function renderPaginacao() {
+    paginacao.innerHTML = "";
+    const total = Math.ceil(filtrados.length / porPagina);
+    for (let i=1;i<=total;i++) {
+        paginacao.innerHTML += `<button onclick="paginaAtual=${i};render()">${i}</button>`;
+    }
+}
+
+function excluir(i) {
+    if (!confirm("Excluir processo?")) return;
+    processos.splice(i,1);
+    salvarLS();
+    aplicarFiltro();
+}
+
+aplicarFiltro();
+</script>
+
+</body>
+</html>
